@@ -1,6 +1,6 @@
 # Robotics & Control Portfolio
 
-**Allen (Changhao) Li** · MSc Systems and Control, TU Delft · [LinkedIn](https://www.linkedin.com/in/allen-li-767913163)
+**Allen Li** · MSc Systems and Control, TU Delft · [LinkedIn](https://www.linkedin.com/in/allen-li-767913163)
 
 Work in robot control, system identification and learning for control, measured against tuned baselines.
 
