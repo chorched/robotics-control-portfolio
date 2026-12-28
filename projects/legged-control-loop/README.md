@@ -6,6 +6,8 @@ controllers, and records how late every cycle is. **Simulation only. It has not 
 Most simulations wait for the controller, so a controller that is too slow still looks fine. Here the simulator does not
 wait. If the controller is late, the robot keeps the old torque.
 
+![Four threads and how late the control thread wakes up](media/control_loop.png)
+
 | Thread | Period | Work |
 |---|---|---|
 | physics | 2 ms | newest torque, one MuJoCo step, state |

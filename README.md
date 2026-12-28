@@ -9,6 +9,7 @@ Work in robot control, system identification and learning for control, measured 
 <table>
 <tr>
 <td colspan="2" valign="top">
+<a href="projects/legged-control-loop/"><img src="projects/legged-control-loop/media/control_loop.png" alt="Four threads and how late the control thread wakes up" width="100%"></a><br>
 <a href="projects/legged-control-loop/"><b>Fixed-rate control loop for a legged robot</b></a> <i>(C++, ROS 2, simulation)</i><br>
 Convex MPC at 50 Hz and whole-body control at 500 Hz for a trotting ANYmal C. The simulator runs on the wall clock and does not wait for the controller, and every late cycle is counted.<br><br>
 <b>12 of 640,000</b> control cycles missed on a desktop PC (not hard real time) · <b>0 falls in 128</b> sideways pushes of 1.5 m/s
@@ -36,9 +37,9 @@ Five studies on a soft, batch-varying material: a differentiable GPU simulator, 
 <b>58 vs 35 of 64</b> pieces twisted correctly with camera feedback, against a tuned fixed program (idealised grip)
 </td>
 <td width="50%" valign="top">
-<a href="https://github.com/chorched/robot-learning-portfolio/tree/main/projects/vla-realtime"><img src="https://raw.githubusercontent.com/chorched/robot-learning-portfolio/main/projects/vla-realtime/figures/timeline.png" width="100%"></a><br>
+<a href="https://github.com/chorched/robot-learning-portfolio/tree/main/projects/vla-realtime"><img src="https://raw.githubusercontent.com/chorched/robot-learning-portfolio/main/projects/vla-realtime/media/moving_target.gif" width="100%"></a><br>
 <a href="https://github.com/chorched/robot-learning-portfolio/tree/main/projects/vla-realtime"><b>Real-time execution of a VLA policy</b></a> <i>(simulation, in the robot-learning repository, with code)</i><br>
-A slow GPU policy in a 20 Hz control loop: latency, stale actions and what decides real-time success.<br><br>
+A slow GPU policy in a 20 Hz control loop: latency, stale actions and what decides real-time success. Clip: a moving target. Predicting its path raised success from 0.16-0.17 to 0.45-0.48 at 0.025-0.075 m/s, and lowered it from 0.40 to 0.17 at 0.10 m/s.<br><br>
 Success <b>0/24 → 15/24</b> after fixing the stale-action rule
 </td>
 </tr>
