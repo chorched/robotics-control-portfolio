@@ -7,6 +7,7 @@
 #include <thread>
 
 #include "legged_control_loop/realtime.hpp"
+#include "legged_control_loop/trot_controller.hpp"
 
 using namespace legged;
 
@@ -84,6 +85,33 @@ TEST_F(Sim, WallClockMatchesLockstep) {
   EXPECT_FALSE(wall.score.fell);
   EXPECT_EQ(wall.steps, 2500u);
   EXPECT_NEAR(wall.score.v_err, lock.v_err, 0.03);
+}
+
+// The claim behind the timing results: without an old torque or an old plan, the wall-clock run is the simulation that
+// waits, bit for bit. Short runs, because one late cycle spoils a run; skipped if the machine is too busy for a clean one.
+TEST_F(Sim, CleanWallClockRunIsBitForBitTheSame) {
+  TrotController trot(plant->model(), plant->dt());
+  for (Controller* ctrl : {static_cast<Controller*>(walker.get()), static_cast<Controller*>(&trot)}) {
+    RunOptions opt;
+    opt.seconds = 2.0;
+    opt.command = {0.5, 0.0, 0.0};
+    opt.episode.t_push = 1.0;
+    opt.push = 0.5;
+    const auto last_state = [&] { return plant->state(); };
+    run_lockstep(*plant, *ctrl, opt.episode, opt.command, opt.push, opt.seconds, PlanTiming::kFixedRate);
+    const RobotState expected = last_state();
+    int clean = 0;
+    for (int i = 0; i < 20 && clean < 2; ++i) {
+      const RunResult r = RealtimeLoop(*plant, *ctrl, opt).run();
+      if (r.stale_steps != 0 || r.stale_plans != 0) continue;
+      ++clean;
+      EXPECT_EQ(last_state().position, expected.position);
+      EXPECT_EQ(last_state().q, expected.q);
+      EXPECT_EQ(last_state().qd, expected.qd);
+    }
+    std::printf("%s: %d clean runs\n", ctrl == &trot ? "trot" : "policy", clean);
+    if (clean == 0) GTEST_SKIP() << "no run without a late cycle";
+  }
 }
 
 TEST_F(Sim, SimulatorDoesNotWaitForASlowController) {

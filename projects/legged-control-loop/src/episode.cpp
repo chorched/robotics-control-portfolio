@@ -34,7 +34,8 @@ std::vector<Episode> read_episodes(const std::string& path) {
   return out;
 }
 
-Score run_lockstep(Plant& plant, Controller& ctrl, const Episode& ep, const VelocityCommand& cmd, double push, double seconds) {
+Score run_lockstep(Plant& plant, Controller& ctrl, const Episode& ep, const VelocityCommand& cmd, double push, double seconds,
+                   PlanTiming timing) {
   plant.reset(ep.dq, ep.dv);
   ctrl.reset(plant.state());
   Scorer scorer(cmd, plant.dt());
@@ -42,7 +43,8 @@ Score run_lockstep(Plant& plant, Controller& ctrl, const Episode& ep, const Velo
   for (long k = 0; k < steps; ++k) {
     if (push != 0.0 && k == k_push) plant.push({0.0, push * ep.side});
     const RobotState s = plant.state();
-    if (ctrl.plan_due(s.tick, plant.dt())) ctrl.plan(s, cmd);
+    const bool due = timing == PlanTiming::kWhenDue ? ctrl.plan_due(s.tick, plant.dt()) : ctrl.Controller::plan_due(s.tick, plant.dt());
+    if (due) ctrl.plan(s, cmd);
     const JointVec tau = plant.step(ctrl.torque(s, cmd));
     const RobotState after = plant.state();
     scorer.add(after, tau);

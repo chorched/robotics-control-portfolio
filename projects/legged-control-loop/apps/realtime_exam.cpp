@@ -30,7 +30,7 @@ int main(int argc, char** argv) try {
   TimingLog physics, control, plan;
   std::size_t falls = 0;
   std::uint64_t steps = 0, stale = 0;
-  std::printf("episode,fell,t_fall,v_err,tau_rms,stale_steps,control_missed,plan_missed\n");
+  std::printf("episode,fell,t_fall,v_err,tau_rms,stale_steps,stale_plans,control_missed,plan_missed\n");
   for (std::size_t i = first; i < last; ++i) {
     opt.episode = episodes[i];
     RealtimeLoop loop(plant, *ctrl, opt);
@@ -41,8 +41,8 @@ int main(int argc, char** argv) try {
     falls += r.score.fell;
     steps += r.steps;
     stale += r.stale_steps;
-    std::printf("%zu,%d,%.17g,%.17g,%.17g,%llu,%llu,%llu\n", i, r.score.fell, r.score.t_fall, r.score.v_err, r.score.tau_rms,
-                static_cast<unsigned long long>(r.stale_steps), static_cast<unsigned long long>(r.control.missed),
+    std::printf("%zu,%d,%.17g,%.17g,%.17g,%llu,%llu,%llu,%llu\n", i, r.score.fell, r.score.t_fall, r.score.v_err, r.score.tau_rms,
+                static_cast<unsigned long long>(r.stale_steps), static_cast<unsigned long long>(r.stale_plans), static_cast<unsigned long long>(r.control.missed),
                 static_cast<unsigned long long>(r.plan.missed));
     std::fflush(stdout);
   }

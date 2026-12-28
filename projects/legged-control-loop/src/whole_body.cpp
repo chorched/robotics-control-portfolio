@@ -1,6 +1,7 @@
 #include "legged_control_loop/whole_body.hpp"
 
 #include <algorithm>
+#include <stdexcept>
 
 namespace legged {
 
@@ -15,6 +16,12 @@ WholeBodyController::WholeBodyController(const WholeBodyParams& p) : p_(p) {
       qp.ub[kDofs + 3 * c + 2] = p_.fz_max;
     }
     qp.ub.tail(4 * nc).setZero();
+    // The solver allocates in its first call. Make that call here, with a stand-in problem that solve() overwrites.
+    qp.H.setIdentity();
+    qp.A.topLeftCorner<kDofs, kDofs>().setIdentity();
+    qp.lb.segment<6>(n).setZero();
+    qp.ub.segment<6>(n).setZero();
+    if (!qp.solve()) throw std::runtime_error("the QP solver failed on a trivial problem");
   }
 }
 

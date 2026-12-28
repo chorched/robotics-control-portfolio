@@ -86,11 +86,18 @@ RunResult RealtimeLoop::run() {
     state_for_plan_.write(next);
     telemetry_.write({next, applied});
   };
+  std::atomic<std::uint64_t> planned_tick{first.tick};  // state behind the newest plan
+  const auto plan_ticks = static_cast<std::uint64_t>(plan_ns_ / dt_ns_);
   const std::function<void(std::uint64_t)> control = [&](std::uint64_t) {
     const RobotState& s = state_for_control_.read();
+    result.stale_plans += planned_tick.load(std::memory_order_acquire) != s.tick - s.tick % plan_ticks;
     torque_.write({ctrl_.torque(s, command_for_control_.read()), s.tick});
   };
-  const std::function<void(std::uint64_t)> plan = [&](std::uint64_t) { ctrl_.plan(state_for_plan_.read(), command_for_plan_.read()); };
+  const std::function<void(std::uint64_t)> plan = [&](std::uint64_t) {
+    const RobotState& s = state_for_plan_.read();
+    ctrl_.plan(s, command_for_plan_.read());
+    planned_tick.store(s.tick, std::memory_order_release);
+  };
 
   std::atomic<bool> pinned{true};
   const std::int64_t start = PeriodicLoop::now_ns() + 50'000'000;  // time for the threads to start
@@ -152,7 +159,7 @@ std::string to_json(const RunResult& r) {
   o << std::setprecision(10) << "{\n  \"fell\": " << (r.score.fell ? "true" : "false") << ",\n  \"t_fall\": " << r.score.t_fall
     << ",\n  \"simulated_s\": " << r.simulated << ",\n  \"distance_m\": " << r.distance << ",\n  \"v_err\": " << r.score.v_err
     << ",\n  \"tau_rms\": " << r.score.tau_rms << ",\n  \"steps\": " << r.steps << ",\n  \"stale_steps\": " << r.stale_steps
-    << ",\n  \"max_staleness\": " << r.max_staleness << ",\n  \"physics\": " << to_json(r.physics) << ",\n  \"control\": " << to_json(r.control)
+    << ",\n  \"max_staleness\": " << r.max_staleness << ",\n  \"stale_plans\": " << r.stale_plans << ",\n  \"physics\": " << to_json(r.physics) << ",\n  \"control\": " << to_json(r.control)
     << ",\n  \"plan\": " << to_json(r.plan) << "\n}\n";
   return o.str();
 }

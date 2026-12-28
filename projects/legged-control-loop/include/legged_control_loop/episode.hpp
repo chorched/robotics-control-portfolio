@@ -40,7 +40,12 @@ class Scorer {
 // Rows of 16 little-endian float64: dq (12), dv (2), side, t_push. Written by tools/export_episodes.py.
 std::vector<Episode> read_episodes(const std::string& path);
 
+// When the simulator waits for the controller, plan whenever the controller asks (Controller::plan_due), or only once
+// per plan period, like the plan thread of RealtimeLoop. The two differ for a controller that asks for extra plans.
+enum class PlanTiming { kWhenDue, kFixedRate };
+
 // The simulator waits for the controller, so its computing time does not matter.
-Score run_lockstep(Plant& plant, Controller& ctrl, const Episode& ep, const VelocityCommand& cmd, double push, double seconds = 10.0);
+Score run_lockstep(Plant& plant, Controller& ctrl, const Episode& ep, const VelocityCommand& cmd, double push, double seconds = 10.0,
+                   PlanTiming timing = PlanTiming::kWhenDue);
 
 }  // namespace legged

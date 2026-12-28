@@ -16,8 +16,15 @@ wait. If the controller is late, the robot keeps the old torque.
 | ROS 2 | 20 ms | velocity command in, state and timing out; never touches the loops above |
 
 The threads hand over only the newest value, through a lock-free triple buffer. A queue would fill up with old states, and
-with a mutex the fast thread could wait for the slow one. When every cycle is on time, the run is bit for bit the same as the
-simulation that waits, so any difference between them comes from timing.
+with a mutex the fast thread could wait for the slow one.
+
+How much does running on the wall clock change the result?
+
+- **Policy network:** a run in which no torque and no plan was old is bit for bit the same as the simulation that waits. Any
+  difference comes from timing.
+- **MPC:** the two also plan at different times. The simulation that waits solves one extra MPC whenever the stance feet
+  change; the plan thread runs every 20 ms and does not. Bit-for-bit equality holds only against a waiting simulation that also
+  plans every 20 ms. The table under Results separates the two effects.
 
 ## Results
 
@@ -35,8 +42,19 @@ fixed before the first measurement, and each test was run once.
 - Run 2 is almost at the limit. The misses came in bursts. The control work itself never took more than 0.28 ms, so the thread
   woke up late. I did not find out what took the processor.
 - MPC and whole-body control, pushed sideways by 1.5 m/s: 0 falls in 128 episodes. The mean velocity error was 0.125 m/s on the wall
-  clock and 0.122 m/s when the simulator waits.
+  clock and 0.122 m/s when the simulator waits. The gap comes from the extra plans, not from late cycles:
+
+  | 128 episodes, MPC | Mean velocity error |
+  |---|---|
+  | simulator waits, extra plan at every change of the stance feet | 0.1224 m/s |
+  | simulator waits, one plan every 20 ms | 0.1257 m/s |
+  | wall clock, one plan every 20 ms | 0.1254 m/s |
+
 - Median time per cycle: 0.16 ms for the plan thread with the MPC, 0.027 ms for the control thread with the whole-body QP.
+
+- These timings were measured before two later changes and have not been repeated. The whole-body QP now gets its memory at
+  start-up; before, the control thread allocated once per program run, at the first step on two feet. The loop now also counts control
+  cycles that used an old plan; that number is not known for the runs above.
 
 Raw numbers: [`results/`](results/).
 
@@ -59,7 +77,7 @@ export DAQP_DIR=/path/to/daqp/csrc MUJOCO_DIR=/path/to/mujoco-3.15.0
 export LD_LIBRARY_PATH=$MUJOCO_DIR/lib:$LD_LIBRARY_PATH
 colcon build
 export LEGGED_MODEL=$PWD/model/scene.xml LEGGED_POLICY=$PWD/policies/ppo_flat.yaml
-for t in core sim trot; do ./build/legged_control_loop/test_$t; done
+for t in core sim trot alloc; do ./build/legged_control_loop/test_$t; done
 ```
 
 ## Run
@@ -73,6 +91,9 @@ ros2 run legged_control_loop loop_node --ros-args -p model:=$LEGGED_MODEL -p con
 
 # the 128 test episodes with the simulator waiting: episode, fell, time of the fall, velocity error, torque
 ros2 run legged_control_loop lockstep_exam $LEGGED_MODEL mpc policies/test_episodes.bin 1.5
+
+# the same with one plan every 20 ms and no extra plans
+ros2 run legged_control_loop lockstep_exam $LEGGED_MODEL mpc policies/test_episodes.bin 1.5 0 128 fixed
 ```
 
 `controller` is `mpc` or the YAML file of a policy. `cpus` pins physics, control and plan to one CPU each and keeps the other

@@ -6,9 +6,10 @@
 //   control  every dt           newest state, newest plan -> torque
 //   plan     every plan period  newest state -> plan (network or MPC)
 //
-// Within one period the threads start one after the other (see RunOptions). When every cycle is on time, the
-// controller sees exactly the states it sees in run_lockstep(), and the result is the same number for number.
-// Whatever differs is therefore an effect of timing.
+// Within one period the threads start one after the other (see RunOptions). When no step uses an old torque and no
+// control cycle an old plan (RunResult), the controller has seen exactly the states it sees in run_lockstep() with
+// PlanTiming::kFixedRate, and the result is the same number for number. Whatever differs is an effect of timing. With PlanTiming::kWhenDue this holds only for a
+// controller that asks for no extra plans: the policy does not, the trot asks for one at every change of the stance feet.
 #pragma once
 
 #include <atomic>
@@ -41,6 +42,9 @@ struct RunResult {
   double distance = 0.0;   // straight line, horizontal [m]
   // Physics steps that had to use a torque computed from an older state than the newest one.
   std::uint64_t steps = 0, stale_steps = 0, max_staleness = 0;
+  // Control cycles that had to use another plan than the one from the first state of the current plan period: the plan
+  // was not ready yet, or the plan thread had started before that state was there. Neither is a missed cycle.
+  std::uint64_t stale_plans = 0;
   TimingReport physics, control, plan;
 };
 
