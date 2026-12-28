@@ -11,3 +11,7 @@ runs/
 models/
 MUJOCO_LOG.TXT
 !projects/dough-press-sim2real/ppo_*.pt
+
+build/
+install/
+log/

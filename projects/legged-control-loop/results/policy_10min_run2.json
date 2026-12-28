@@ -1,0 +1,65 @@
+{
+ "fell": false,
+ "t_fall": 0,
+ "simulated_s": 600,
+ "distance_m": 139.6790456,
+ "v_err": 0.04053489863,
+ "tau_rms": 11.20656456,
+ "steps": 300000,
+ "stale_steps": 731,
+ "max_staleness": 5,
+ "physics": {
+  "scheduled": 300000,
+  "missed": 326,
+  "skipped": 0,
+  "miss_rate": 0.00108667,
+  "jitter_us": {
+   "p50": 70.3,
+   "p99": 390.8,
+   "p99.9": 3051.4,
+   "max": 9426.1
+  },
+  "work_us": {
+   "p50": 57.6,
+   "p99": 182.3,
+   "p99.9": 361.0,
+   "max": 1313.1
+  }
+ },
+ "control": {
+  "scheduled": 300000,
+  "missed": 294,
+  "skipped": 234,
+  "miss_rate": 0.00098,
+  "jitter_us": {
+   "p50": 69.4,
+   "p99": 385.2,
+   "p99.9": 583.8,
+   "max": 9519.1
+  },
+  "work_us": {
+   "p50": 0.5,
+   "p99": 3.2,
+   "p99.9": 9.6,
+   "max": 281.7
+  }
+ },
+ "plan": {
+  "scheduled": 30000,
+  "missed": 0,
+  "skipped": 0,
+  "miss_rate": 0,
+  "jitter_us": {
+   "p50": 39.8,
+   "p99": 360.9,
+   "p99.9": 520.8,
+   "max": 1309.4
+  },
+  "work_us": {
+   "p50": 22.2,
+   "p99": 64.7,
+   "p99.9": 170.8,
+   "max": 340.6
+  }
+ }
+}

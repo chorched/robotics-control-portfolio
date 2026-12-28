@@ -1,0 +1,9 @@
+weights: ppo_flat.weights.bin
+layers: [48, 128, 128, 128, 12]
+period: 0.02  # [s]
+default_q: [0, 0.4, -0.8, 0, 0.4, -0.8, 0, -0.4, 0.8, 0, -0.4, 0.8]  # [rad]
+kp: [81.1, 81.1, 81.1, 81.1, 81.1, 81.1, 81.1, 81.1, 81.1, 81.1, 81.1, 81.1]  # [N m/rad]
+kd: [4.46, 4.46, 4.46, 4.46, 4.46, 4.46, 4.46, 4.46, 4.46, 4.46, 4.46, 4.46]  # [N m s/rad]
+action_scale: 0.5
+joint_order: [0, 6, 3, 9, 1, 7, 4, 10, 2, 8, 5, 11]
+observation: [base_lin_vel, base_ang_vel, projected_gravity, command, joint_pos, joint_vel, last_action]
