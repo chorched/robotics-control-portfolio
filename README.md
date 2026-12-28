@@ -1,12 +1,19 @@
 # Robotics & Control Portfolio
 
-**Allen Li** · MSc Systems and Control, TU Delft · [LinkedIn](https://www.linkedin.com/in/allen-li-767913163)
+**Allen Li** · MSc Systems and Control, TU Delft · [LinkedIn](https://www.linkedin.com/in/allen-li-767913163) · [GitHub profile](https://github.com/chorched) · learned policies: [robot-learning-portfolio](https://github.com/chorched/robot-learning-portfolio)
 
 Work in robot control, system identification and learning for control, measured against tuned baselines.
 
 ## Projects
 
 <table>
+<tr>
+<td colspan="2" valign="top">
+<a href="projects/legged-control-loop/"><b>Fixed-rate control loop for a legged robot</b></a> <i>(C++, ROS 2, simulation)</i><br>
+Convex MPC at 50 Hz and whole-body control at 500 Hz for a trotting ANYmal C. The simulator runs on the wall clock and does not wait for the controller, and every late cycle is counted.<br><br>
+<b>12 of 640,000</b> control cycles missed on a desktop PC (not hard real time) · <b>0 falls in 128</b> sideways pushes of 1.5 m/s
+</td>
+</tr>
 <tr>
 <td width="50%" valign="top">
 <a href="coursework/inverted-pendulum-hardware/"><img src="coursework/inverted-pendulum-hardware/figures/hardware_replay_mpc.gif" width="100%"></a><br>
@@ -39,6 +46,6 @@ Success <b>0/24 → 15/24</b> after fixing the stale-action rule
 
 ## Skills shown
 
-Control: LQR/LQI, constrained MPC, visual servoing, iterative learning control · Identification: friction
+Control: LQR/LQI, constrained MPC, whole-body control, visual servoing, iterative learning control · Identification: friction
 identification, material identification, real-to-sim parameter identification · Learning for control: PPO, domain
-randomisation, behaviour cloning, diffusion policy · Tools: Python, PyTorch, MuJoCo, NVIDIA Warp, MATLAB/Simulink.
+randomisation, behaviour cloning, diffusion policy · Tools: C++, ROS 2, Python, PyTorch, MuJoCo, NVIDIA Warp, MATLAB/Simulink.
