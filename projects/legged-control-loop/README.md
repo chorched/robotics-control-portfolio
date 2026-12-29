@@ -35,8 +35,8 @@ How much does running on the wall clock change the result?
 
 ## State estimation
 
-On a robot nobody hands you the position, tilt and velocity of the body. An error-state Kalman filter estimates them every 2 ms from
-an IMU, joint angles, joint speeds and joint torques, with the foot positions in the state (after Bloesch et al. 2012).
+On a robot nobody hands you the position, tilt and velocity of the body. An error-state extended Kalman filter (27 error states)
+estimates them every 2 ms from an IMU, joint angles, joint speeds and joint torques, with the foot positions in the state (after Bloesch et al. 2012).
 
 | Quantity | Predicted with | Corrected with |
 |---|---|---|
@@ -124,6 +124,8 @@ Raw numbers: [`results/`](results/).
   know that.
 - The filter detects foot contact from the joint torques, but the MPC and the whole-body controller still take the stance feet from
   the gait clock.
+- There is no test on slippery ground. The filter stops trusting a loaded foot whose measured motion does not fit; in the 128 episodes
+  this happened 53 times, each time for one foot in one 2 ms step.
 - Filter and controllers know the exact mass, inertia, leg lengths and friction.
 - There is no communication delay; simulator and controller share one process.
 - The `odom` topic is the true state of the simulator, also with `estimate:=true`.
