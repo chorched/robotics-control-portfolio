@@ -1,6 +1,7 @@
 // Test episodes: 10 s of walking with one lateral push, scored the same way for every controller.
 #pragma once
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -61,17 +62,34 @@ class Estimation {
     std::uint64_t rejected = 0;
   };
   Errors errors() const;
+  double velocity_error() const { return last_; }  // after the last update, like Errors::velocity [m/s]
+  const StateEstimator& estimator() const { return estimator_; }
 
  private:
   SensorModel sensors_;
   StateEstimator estimator_;
   double dt_;
   Errors sum_;
+  double last_ = 0.0;
   std::uint64_t n_ = 0;
+};
+
+// Counts what the feet really did on the strip, and how well the estimator noticed. One count is one foot in one cycle.
+// "Crossing" lasts from the first loaded foot on the strip until all four feet are past its end.
+struct SlipLog {
+  static constexpr double kLoad = 60.0, kSlide = 0.1;  // a foot slides when it carries more [N] and moves faster [m/s]
+  std::uint64_t loaded = 0, sliding = 0;               // on the strip
+  std::uint64_t sliding_rejected = 0, sliding_unloaded = 0;  // of those sliding: rejected by the filter; not used as loaded, for any reason
+  std::uint64_t rejected = 0, rejected_sliding = 0;    // anywhere on the floor
+  std::uint64_t cycles = 0;                            // crossing
+  double error2 = 0.0, error_max = 0.0;                // velocity error of the estimator while crossing
+  double rms() const { return cycles ? std::sqrt(error2 / static_cast<double>(cycles)) : 0.0; }
+  void add(const Plant& plant, const Estimation* est);
 };
 
 // The simulator waits for the controller, so its computing time does not matter.
 Score run_lockstep(Plant& plant, Controller& ctrl, const Episode& ep, const VelocityCommand& cmd, double push, double seconds = 10.0,
-                   PlanTiming timing = PlanTiming::kWhenDue, double push_duration = 0.0, Estimation* estimation = nullptr, std::uint64_t seed = 0);
+                   PlanTiming timing = PlanTiming::kWhenDue, double push_duration = 0.0, Estimation* estimation = nullptr, std::uint64_t seed = 0,
+                   SlipLog* slip = nullptr);
 
 }  // namespace legged

@@ -24,12 +24,21 @@ using DataPtr = std::unique_ptr<mjData_, ModelDeleter>;
 struct PlantParams {
   double dt = 0.002;        // [s]
   double friction = 0.6;    // foot on floor
+  double strip_from = 0.0, strip_to = 0.0;  // a strip of floor across the path with another friction, world x [m]; none if empty
+  double strip_friction = 0.6;
   double armature = 0.05;   // [kg m^2], the value the policy was trained with
   MotorLimits motor;
 };
 
 // Loads the model with torque-driven joints and without joint friction. Throws std::runtime_error on failure.
 ModelPtr load_model(const std::string& xml_path, const PlantParams& p);
+
+// What the floor really does to one foot. For keeping the score only.
+struct FootContact {
+  double x = 0.0;      // of the foot, world [m]
+  double load = 0.0;   // normal force [N]
+  double slide = 0.0;  // horizontal speed of the contact point [m/s]
+};
 
 class Plant {
  public:
@@ -48,12 +57,17 @@ class Plant {
   // What an ideal accelerometer at the base origin reads, averaged over the last step, body frame.
   const Eigen::Vector3d& specific_force() const { return specific_force_; }
   const JointVec& applied_torque() const { return applied_; }
+  // During the last step. Only kept up to date when there is a strip.
+  const std::array<FootContact, kLegs>& contacts() const { return contacts_; }
+  const PlantParams& params() const { return params_; }
   bool fallen() const;  // base below 0.25 m or tilted more than 60 degrees
   double dt() const { return params_.dt; }
   const mjModel_* model() const { return m_.get(); }
   const mjData_* data() const { return d_.get(); }
 
  private:
+  void feet_on_strip();
+
   PlantParams params_;
   ModelPtr m_;
   DataPtr d_;
@@ -62,6 +76,8 @@ class Plant {
   Eigen::Vector3d specific_force_ = Eigen::Vector3d::Zero();
   Eigen::Vector2d push_accel_ = Eigen::Vector2d::Zero();
   long push_steps_ = 0;  // still to go
+  std::array<int, kLegs> foot_{};  // geoms
+  std::array<FootContact, kLegs> contacts_{};
 };
 
 JointVec default_stance();

@@ -1,0 +1,17 @@
+{
+  "fell": false,
+  "t_fall": 0,
+  "simulated_s": 600,
+  "distance_m": 271.1287355,
+  "v_err": 0.0817722588,
+  "tau_rms": 30.44469039,
+  "steps": 300000,
+  "stale_steps": 115,
+  "max_staleness": 1,
+  "stale_plans": 590,
+  "heading_drift_rad": 0.2384804108,
+  "position_drift_m": 22.64791566,
+  "physics": {"scheduled": 300000, "missed": 0, "skipped": 0, "miss_rate": 0, "jitter_us": {"p50": 71.5, "p99": 394.4, "p99.9": 532.4, "max": 1454.6}, "work_us": {"p50": 49.6, "p99": 161.5, "p99.9": 319.8, "max": 1411.9}, "late_at": []},
+  "control": {"scheduled": 300000, "missed": 4, "skipped": 2, "miss_rate": 1.33333e-05, "jitter_us": {"p50": 76.7, "p99": 396.6, "p99.9": 541.5, "max": 2173.2}, "work_us": {"p50": 45.4, "p99": 151.2, "p99.9": 300.3, "max": 1309.3}, "late_at": [1798533945.846, 1798534438.788]},
+  "plan": {"scheduled": 30000, "missed": 0, "skipped": 0, "miss_rate": 0, "jitter_us": {"p50": 70.8, "p99": 396.2, "p99.9": 565.6, "max": 1318.5}, "work_us": {"p50": 163.0, "p99": 382.9, "p99.9": 695.4, "max": 1232.0}, "late_at": []}
+}

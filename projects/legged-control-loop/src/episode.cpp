@@ -38,6 +38,7 @@ std::vector<Episode> read_episodes(const std::string& path) {
 RobotState Estimation::reset(const Plant& plant, std::uint64_t seed) {
   sensors_.reset(seed);
   sum_ = {};
+  last_ = 0.0;
   n_ = 0;
   return estimator_.reset(sensors_.read(plant));
 }
@@ -46,6 +47,7 @@ RobotState Estimation::update(const Plant& plant) {
   const RobotState e = estimator_.update(sensors_.read(plant), dt_), s = plant.state();
   const Eigen::Matrix3d Re = e.orientation.toRotationMatrix(), Rs = s.orientation.normalized().toRotationMatrix();
   const double v = (Re.transpose() * e.linear_velocity - Rs.transpose() * s.linear_velocity).head<2>().norm();
+  last_ = v;
   sum_.velocity += v * v;
   sum_.velocity_max = std::max(sum_.velocity_max, v);
   sum_.height += std::pow(e.position.z() - s.position.z(), 2);
@@ -67,8 +69,32 @@ Estimation::Errors Estimation::errors() const {
   return e;
 }
 
+void SlipLog::add(const Plant& plant, const Estimation* est) {
+  const PlantParams& p = plant.params();
+  bool past = true;
+  for (int leg = 0; leg < kLegs; ++leg) {
+    const FootContact& c = plant.contacts()[leg];
+    const bool on = c.x >= p.strip_from && c.x <= p.strip_to, load = c.load > kLoad, slides = load && c.slide > kSlide;
+    past = past && c.x > p.strip_to;
+    loaded += on && load;
+    sliding += on && slides;
+    if (!est) continue;
+    const bool released = est->estimator().released()[leg];
+    sliding_rejected += on && slides && released;
+    sliding_unloaded += on && slides && !est->estimator().loaded()[leg];
+    rejected += released;
+    rejected_sliding += released && slides;
+  }
+  if (loaded == 0 || past) return;
+  ++cycles;
+  if (!est) return;
+  const double e = est->velocity_error();
+  error2 += e * e;
+  error_max = std::max(error_max, e);
+}
+
 Score run_lockstep(Plant& plant, Controller& ctrl, const Episode& ep, const VelocityCommand& cmd, double push, double seconds,
-                   PlanTiming timing, double push_duration, Estimation* estimation, std::uint64_t seed) {
+                   PlanTiming timing, double push_duration, Estimation* estimation, std::uint64_t seed, SlipLog* slip) {
   plant.reset(ep.dq, ep.dv);
   RobotState s = estimation ? estimation->reset(plant, seed) : plant.state();
   ctrl.reset(s);
@@ -92,8 +118,10 @@ Score run_lockstep(Plant& plant, Controller& ctrl, const Episode& ep, const Velo
     const JointVec tau = plant.step(wanted);
     const RobotState after = plant.state();
     scorer.add(after, tau);
-    if (plant.fallen()) return scorer.score(true, after.time);
-    s = estimation ? estimation->update(plant) : after;
+    const bool fell = plant.fallen();
+    if (!fell || slip) s = estimation ? estimation->update(plant) : after;
+    if (slip) slip->add(plant, estimation);
+    if (fell) return scorer.score(true, after.time);
   }
   return scorer.score(false, 0.0);
 }

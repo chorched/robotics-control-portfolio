@@ -59,14 +59,32 @@ How far the estimate is from the truth, mean over the episodes (worst episode in
 
 | | Horizontal velocity, rms | Heading after 10 s | Heading after 10 min |
 |---|---|---|---|
-| assumed sensor errors | 0.021 (0.030) m/s | 1.2° (2.9°) | 4.7° (8.8°) |
+| assumed sensor errors | 0.021 (0.030) m/s | 1.2° (2.9°) | 4.7° (8.8°); 13.7° in the wall-clock runs below |
 | 5 times larger | 0.046 (0.066) m/s | 6.7° (13°) | 82° (127°) |
 
-The 10 min runs are 16 walks without a push; none fell. With the larger errors the robot still walks, but its heading is useless.
+The 10 min column comes from 16 walks without a push, with the simulator waiting; none fell. The three wall-clock runs share one other
+start and one set of sensor errors, and drifted by 13.7°, so 8.8° is not an upper bound. With the larger errors the robot still walks, but its heading is
+useless.
 
 **Does the controller still see the truth somewhere?** A test records the sensor samples of a closed-loop run and feeds them to a
 second filter and controller, once with no simulated robot at all and once with the true state replaced by random numbers at every
 step. All 3000 torques are the same bit for bit (`SensorSamplesAloneGiveTheSameTorques`).
+
+**On slippery ground the estimate gets much worse.** I laid a strip with friction 0.25 across the path (from 1.5 m to 3.0 m; 0.6
+elsewhere) and told neither the filter nor the controller. 128 episodes of 10 s, no push. I had fixed the rules before writing the
+code: if the controller that gets the true state falls more than 6 times, the test is too hard and does not count. It fell 9 times,
+so **this test is void: it is not a pass**, and I did not repeat it. What the runs still show, for this friction only:
+
+| 128 episodes, estimated state | Velocity error of the estimate while crossing, mean (worst episode) |
+|---|---|
+| ordinary floor | 0.009 (0.012) m/s |
+| slippery strip | 0.093 (0.35) m/s |
+| slippery strip, slip check switched off | 0.097 (0.31) m/s |
+
+The filter has a check that should drop a sliding foot: it rejects a foot whose measured motion does not fit. It caught 0.3 % of the
+foot samples that really slid (more than 0.1 m/s under more than 60 N), and without it the error is about the same. It looks at one 2 ms step
+at a time, so a slow slide, or loaded feet sliding together, may not stand out; I have not tested that explanation. The friction was
+chosen on other episodes, with the true-state controller only.
 
 **A mistake worth knowing about.** My first filter took a swinging leg for a loaded one 15 % of the time, because I had left the
 leg's own inertia out of the force estimate. Setting all sensor errors to zero barely helped, which showed that noise was not the
@@ -83,12 +101,10 @@ They come from no data sheet and no measurement:
 
 ## Timing on the wall clock
 
-**These runs used the true state from the simulator.** The filter is built into the wall-clock loop (`estimate:=true`), but its timing has
-not been measured under test conditions yet.
-
 Desktop PC, Ubuntu in WSL2 (a virtual machine, no real-time kernel). Nothing else heavy was running.
 A cycle is **missed** if its output is ready after the start of the next cycle, or if it was skipped. The limit of 0.1 % was
-fixed before the first measurement, and each test was run once.
+fixed before the first measurement, and each test was run once. The first four rows used the true state from the simulator, the last
+three the estimate, with the Kalman filter in the control thread (`estimate:=true`).
 
 | Test | Missed control cycles (500 Hz) | Missed plan cycles (50 Hz) | Control wake-up delay, median / 99.9 % / max |
 |---|---|---|---|
@@ -96,8 +112,15 @@ fixed before the first measurement, and each test was run once.
 | Policy network, 10 min, run 2 | **294 of 300,000 = 0.098 %** | 0 | 0.07 / 0.58 / 9.5 ms |
 | Policy network, 10 min, run 3 | 91 of 300,000 = 0.030 % | 0 | 0.07 / 0.55 / 9.7 ms |
 | MPC and whole-body control, 128 episodes of 10 s | 12 of 640,000 = 0.002 % | 0 | 0.07 / 0.55 / 3.1 ms |
+| **MPC on the estimated state**, 10 min, run 1 | 4 of 300,000 = 0.001 % | 0 | 0.07 / 0.54 / 3.9 ms |
+| **MPC on the estimated state**, 10 min, run 2 | 2 of 300,000 = 0.001 % | 0 | 0.08 / 0.55 / 2.4 ms |
+| **MPC on the estimated state**, 10 min, run 3 | 4 of 300,000 = 0.001 % | 0 | 0.08 / 0.54 / 2.2 ms |
 
-- Run 2 is almost at the limit. The misses came in bursts. The control work itself never took more than 0.28 ms, so the thread
+- The three runs on the estimate walked at 0.5 m/s without a push and did not fall. They share the same start and the same sensor
+  errors, so they repeat the timing, not the walk. Filter and whole-body QP together took 0.046 ms per cycle (median), 1.3 ms at most.
+- In the first of these runs the physics thread once woke up 14.3 ms late, and the robot kept an old torque for 7 steps. I did not find the cause.
+  This is why the loop is not hard real time: it keeps its schedule on a quiet PC, and nothing guarantees it.
+- Policy network, run 2, is almost at the limit. The misses came in bursts. The control work itself never took more than 0.28 ms, so the thread
   woke up late. I did not find out what took the processor.
 - MPC and whole-body control, pushed sideways by 1.5 m/s: 0 falls in 128 episodes. The mean velocity error was 0.125 m/s on the wall
   clock and 0.122 m/s when the simulator waits. The gap comes from the extra plans, not from late cycles:
@@ -109,24 +132,25 @@ fixed before the first measurement, and each test was run once.
   | wall clock, one plan every 20 ms | 0.1254 m/s |
 
 - Median time per cycle: 0.16 ms for the plan thread with the MPC, 0.027 ms for the control thread with the whole-body QP.
-
-- These timings were measured before two later changes and have not been repeated. The whole-body QP now gets its memory at
+- The first four rows were measured before two later changes and have not been repeated. The whole-body QP now gets its memory at
   start-up; before, the control thread allocated once per program run, at the first step on two feet. The loop now also counts control
-  cycles that used an old plan; that number is not known for the runs above.
+  cycles that used an old plan; that number is not known for those four rows.
 
 Raw numbers: [`results/`](results/).
 
 ## Limits
 
-- State estimation was tested on a flat floor only, with assumed sensor errors. There is no delay, mounting error, scale error or
+- State estimation was tested on flat ground only, with assumed sensor errors. There is no delay, mounting error, scale error or
   temperature drift, and the filter starts with the robot level and at rest.
 - The estimated height is about 19 mm too large, because the soft foot pads of the simulated robot sink in and the filter does not
   know that.
 - The filter detects foot contact from the joint torques, but the MPC and the whole-body controller still take the stance feet from
   the gait clock.
-- There is no test on slippery ground. The filter stops trusting a loaded foot whose measured motion does not fit; in the 128 episodes
-  this happened 53 times, each time for one foot in one 2 ms step.
-- Filter and controllers know the exact mass, inertia, leg lengths and friction.
+- Slippery ground: no passed test. When feet slide, the velocity estimate is about ten times worse, and the filter's check misses
+  almost all of it (see above). Friction 0.25, one strip across the whole path, no push; nothing else was tried.
+- On the ordinary floor that check rejected a foot 53 times in the 128 pushed episodes with the assumed sensor errors, and 2233 times
+  with errors 5 times larger. Each count is one foot in one 2 ms step, not one slip.
+- Filter and controllers know the exact mass, inertia and leg lengths, and, apart from the slippery strip, the friction.
 - There is no communication delay; simulator and controller share one process.
 - The `odom` topic is the true state of the simulator, also with `estimate:=true`.
 - The pass limits say nothing about a robot's onboard computer.
@@ -163,6 +187,10 @@ ros2 run legged_control_loop lockstep_exam $LEGGED_MODEL mpc policies/test_episo
 
 # the 128 episodes on the estimated state; "truth" instead of 1 gives the true state, 5 gives 5 times the sensor errors
 ros2 run legged_control_loop estimator_exam $LEGGED_MODEL mpc policies/test_episodes_estimator.bin 1.5 0.1 1 0 128
+
+# the slippery strip; add gate=inf to switch the slip check off, "truth" instead of 1 for the true state
+ros2 run legged_control_loop estimator_exam $LEGGED_MODEL mpc policies/test_episodes_slip.bin 0 0 1 0 128 \
+  strip_from=1.5 strip_to=3.0 strip=0.25
 
 # the animation; needs mujoco, numpy, Pillow, ffmpeg and the ANYmal C scene with meshes from MuJoCo Menagerie
 ros2 run legged_control_loop record_episode $LEGGED_MODEL policies/test_episodes_estimator.bin 0 1.5 0.1 10 > episode.csv

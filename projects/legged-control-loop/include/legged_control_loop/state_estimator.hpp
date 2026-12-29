@@ -44,6 +44,7 @@ class StateEstimator {
 
   const std::array<bool, kLegs>& loaded() const { return loaded_; }
   std::uint64_t rejected() const { return rejected_; }
+  const std::array<bool, kLegs>& released() const { return released_; }  // rejected in the last update
 
  private:
   static constexpr int P = 0, V = 3, T = 6, C = 9, BA = 21, BG = 24, N = 27;
@@ -63,7 +64,7 @@ class StateEstimator {
   Feet rel_ = Feet::Zero(), roll_ = Feet::Zero();  // foot relative to the base, velocity of a rolling foot centre, world axes
   DofVec speed_ = DofVec::Zero();                    // low-passed speeds
   JointVec unexplained_ = JointVec::Zero(), ground_ = JointVec::Zero();  // joint torques due to the ground [N m]
-  std::array<bool, kLegs> loaded_{};
+  std::array<bool, kLegs> loaded_{}, released_{};
   std::uint64_t rejected_ = 0;
 };
 

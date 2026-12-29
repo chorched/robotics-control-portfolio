@@ -179,3 +179,36 @@ TEST_F(Estimator, SensorSamplesAloneGiveTheSameTorques) {
     s = filter.update(samples[k + 1], 0.002);
   }
 }
+
+// Walking on a strip with little friction, and beside the strip. A foot that lands still moves for a moment on any floor.
+TEST_F(Estimator, FeetSlideOnTheSlipperyStripOnly) {
+  const auto share = [](double from, double to) {
+    PlantParams p;
+    p.strip_from = from;
+    p.strip_to = to;
+    p.strip_friction = 0.30;
+    Plant robot(std::getenv("LEGGED_MODEL"), p);
+    TrotController trot(robot.model(), p.dt);
+    trot.reset(robot.state());
+    double weight = 0.0;
+    int loaded = 0, sliding = 0;
+    for (int k = 0; k < 1500; ++k) {
+      const RobotState s = robot.state();
+      if (trot.plan_due(s.tick, p.dt)) trot.plan(s, {0.5, 0.0, 0.0});
+      robot.step(trot.torque(s, {0.5, 0.0, 0.0}));
+      if (k < 500) continue;
+      for (const FootContact& c : robot.contacts()) {
+        weight += c.load / 1000.0;
+        loaded += c.load > SlipLog::kLoad;
+        sliding += c.load > SlipLog::kLoad && c.slide > SlipLog::kSlide;
+      }
+    }
+    EXPECT_FALSE(robot.fallen()) << from;
+    EXPECT_NEAR(weight, 52.1 * 9.81, 15.0) << from << " height " << robot.state().position.z();  // on average the floor carries the robot
+    return static_cast<double>(sliding) / loaded;
+  };
+  const double on = share(-5.0, 5.0), beside = share(50.0, 60.0);
+  std::printf("sliding: %.3f on the strip, %.3f beside it\n", on, beside);
+  EXPECT_GT(on, 0.3);
+  EXPECT_LT(beside, 0.15);
+}

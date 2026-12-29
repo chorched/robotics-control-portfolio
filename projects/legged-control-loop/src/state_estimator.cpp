@@ -71,6 +71,7 @@ RobotState StateEstimator::reset(const SensorData& d) {
   ba_.setZero();
   bg_.setZero();
   rejected_ = 0;
+  released_ = {};
   legs(d, 0.0);
   x_ = Eigen::Vector3d(0, 0, kFootRadius - rel_.row(2).minCoeff());
   c_ = rel_.colwise() + x_;
@@ -100,6 +101,7 @@ RobotState StateEstimator::update(const SensorData& d, double dt) {
   if (d.tick == tick_) return state(d);
   dt *= static_cast<double>(d.tick - tick_);
   tick_ = d.tick;
+  released_ = {};
 
   // The orientation error is a small rotation in world axes: R_true = exp(theta) R.
   R_ = Eigen::Quaterniond(R_ * exp_map((d.gyro - bg_) * dt)).normalized().toRotationMatrix();
@@ -136,6 +138,7 @@ RobotState StateEstimator::update(const SensorData& d, double dt) {
     if (loaded_[leg] && y.dot(W.ldlt().solve(y)) > p_.gate) {  // slides: forget where it was
       loaded_[leg] = false;
       ++rejected_;
+      released_[leg] = true;
       add(at, p_.free * p_.free * dt);
       W = innovation();
     }
