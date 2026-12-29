@@ -1,3 +1,7 @@
+// With RunOptions::estimate the physics thread hands over sensor samples instead of the state. The control thread
+// estimates the state from every sample and passes it on to the plan thread, which therefore starts after the control
+// thread; its plan is used one control period later.
+//
 // Runs a controller against the simulated robot on the wall clock: the simulator does not wait for the controller.
 //
 // Three threads, each with its own fixed rate. They exchange only the newest value and never wait for each other:
@@ -22,6 +26,8 @@
 #include "legged_control_loop/latest_value.hpp"
 #include "legged_control_loop/periodic_loop.hpp"
 #include "legged_control_loop/plant.hpp"
+#include "legged_control_loop/sensors.hpp"
+#include "legged_control_loop/state_estimator.hpp"
 
 namespace legged {
 
@@ -30,9 +36,13 @@ struct RunOptions {
   VelocityCommand command;  // until set_command() is called; the score refers to this one
   Episode episode;
   double push = 0.0;  // [m/s]
+  double push_duration = 0.0;  // [s], 0: at once
+  bool estimate = false;       // the controller gets the estimated state
+  std::uint64_t sensor_seed = 0;
   // Start of the plan and control cycles after the start of the physics step that produces their state.
   std::int64_t plan_offset_ns = 300'000;
   std::int64_t control_offset_ns = 1'000'000;
+  std::int64_t plan_offset_estimate_ns = 1'500'000;  // instead of plan_offset_ns when estimating
   int physics_cpu = -1, control_cpu = -1, plan_cpu = -1;  // -1: not pinned
 };
 
@@ -44,7 +54,10 @@ struct RunResult {
   std::uint64_t steps = 0, stale_steps = 0, max_staleness = 0;
   // Control cycles that had to use another plan than the one from the first state of the current plan period: the plan
   // was not ready yet, or the plan thread had started before that state was there. Neither is a missed cycle.
+  // When estimating: the plan from the first state of the period that holds the previous control tick.
   std::uint64_t stale_plans = 0;
+  // Estimate minus truth after the last step, only when estimating: heading [rad, in +-pi], horizontal position [m].
+  double heading_drift = 0.0, position_drift = 0.0;
   TimingReport physics, control, plan;
 };
 
@@ -84,6 +97,9 @@ class RealtimeLoop {
   std::atomic<bool> stop_{false};
   // One writer and one reader each.
   LatestValue<RobotState> state_for_control_, state_for_plan_;
+  LatestValue<SensorData> sensors_for_control_;
+  SensorModel sensors_;       // physics thread
+  StateEstimator estimator_;  // control thread
   LatestValue<TorqueCommand> torque_;
   LatestValue<VelocityCommand> command_for_control_, command_for_plan_;
   LatestValue<Telemetry> telemetry_;

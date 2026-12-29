@@ -70,6 +70,7 @@ std::optional<Feet> ConvexMpc::solve(const MpcProblem& pb) {
     BodyState free = pb.x0 + t * drift;
     free[5] -= 0.5 * kGravity * t * t;
     free[11] -= kGravity * t;
+    free_.segment<kNx>(kNx * j) = free;
     error.segment<kNx>(kNx * j) = free - pb.reference[j];
   }
   SW_ = S_;
@@ -77,7 +78,9 @@ std::optional<Feet> ConvexMpc::solve(const MpcProblem& pb) {
   qp.H.noalias() = S_.transpose() * SW_;
   qp.H.diagonal().array() += p_.R;
   qp.g.noalias() = SW_.transpose() * error;
+  solved_ = nullptr;
   if (!qp.solve()) return std::nullopt;
+  solved_ = &qp;
 
   Feet out = Feet::Zero();
   col = 0;
@@ -87,6 +90,14 @@ std::optional<Feet> ConvexMpc::solve(const MpcProblem& pb) {
     col += 3;
   }
   return out;
+}
+
+Eigen::Matrix<double, 3, MpcParams::N> ConvexMpc::predicted_com() const {
+  Eigen::Matrix<double, 3, MpcParams::N> com = Eigen::Matrix<double, 3, MpcParams::N>::Zero();
+  if (!solved_) return com;
+  const Eigen::VectorXd x = free_ + S_ * solved_->x();
+  for (int j = 0; j < MpcParams::N; ++j) com.col(j) = x.segment<3>(kNx * j + 3);
+  return com;
 }
 
 }  // namespace legged

@@ -1,10 +1,17 @@
 # Fixed-rate control loop for a legged robot (C++, ROS 2)
 
 A control loop for a simulated quadruped (ANYmal C in MuJoCo). It runs on the wall clock, can switch between two
-controllers, and records how late every cycle is. **Simulation only. It has not run on a robot, and it is not hard real time.**
+controllers, and records how late every cycle is. The state can be the simulator's true one or an estimate from an IMU and the
+joints; the estimate has been tested with the MPC controller. **Simulation only. It has not run on a robot, and it is not hard real time.**
 
 Most simulations wait for the controller, so a controller that is too slow still looks fine. Here the simulator does not
 wait. If the controller is late, the robot keeps the old torque.
+
+![Trot on estimated states, pushed sideways: contact forces and the path predicted by the MPC](media/estimated_trot_en.gif)
+
+*MPC and whole-body control on the estimated state, pushed sideways by 1.5 m/s. Orange: contact force on each foot, from the
+simulator. Blue: centre of mass over the next 0.5 s, predicted by the MPC. The simulator waits for the controller here. Flat floor;
+the sensor errors are assumed values.*
 
 ![Four threads and how late the control thread wakes up](media/control_loop.png)
 
@@ -26,7 +33,58 @@ How much does running on the wall clock change the result?
   change; the plan thread runs every 20 ms and does not. Bit-for-bit equality holds only against a waiting simulation that also
   plans every 20 ms. The table under Results separates the two effects.
 
-## Results
+## State estimation
+
+On a robot nobody hands you the position, tilt and velocity of the body. An error-state Kalman filter estimates them every 2 ms from
+an IMU, joint angles, joint speeds and joint torques, with the foot positions in the state (after Bloesch et al. 2012).
+
+| Quantity | Predicted with | Corrected with |
+|---|---|---|
+| Velocity, height | accelerometer | legs that carry load: the foot does not slide, and it is on a flat floor |
+| Roll, pitch | gyroscope | accelerometer together with the loaded legs |
+| Heading, horizontal position | gyroscope, velocity | the loaded legs only; there is no absolute reference, so both drift |
+| Which feet carry load | | ground force worked out from the joint torques, not the gait clock |
+
+**Result.** The same 128 episodes of 10 s, each with a sideways push of 1.5 m/s spread over 0.1 s; the simulator waits for the
+controller. The limits (at most 6 falls, at most 1.25 times the velocity error) were fixed before the filter was written, and the
+test was run once.
+
+| State given to the MPC and whole-body controller | Falls | Mean velocity error | Relative to true state |
+|---|---|---|---|
+| true state | 0 / 128 | 0.122 m/s | 1 |
+| **estimated** | **0 / 128** | 0.131 m/s | **1.08** |
+| estimated, all sensor errors 5 times larger | 0 / 128 | 0.130 m/s | 1.07 |
+
+How far the estimate is from the truth, mean over the episodes (worst episode in brackets):
+
+| | Horizontal velocity, rms | Heading after 10 s | Heading after 10 min |
+|---|---|---|---|
+| assumed sensor errors | 0.021 (0.030) m/s | 1.2° (2.9°) | 4.7° (8.8°) |
+| 5 times larger | 0.046 (0.066) m/s | 6.7° (13°) | 82° (127°) |
+
+The 10 min runs are 16 walks without a push; none fell. With the larger errors the robot still walks, but its heading is useless.
+
+**Does the controller still see the truth somewhere?** A test records the sensor samples of a closed-loop run and feeds them to a
+second filter and controller, once with no simulated robot at all and once with the true state replaced by random numbers at every
+step. All 3000 torques are the same bit for bit (`SensorSamplesAloneGiveTheSameTorques`).
+
+**A mistake worth knowing about.** My first filter took a swinging leg for a loaded one 15 % of the time, because I had left the
+leg's own inertia out of the force estimate. Setting all sensor errors to zero barely helped, which showed that noise was not the
+problem. With the inertia included, the false detections in that episode fell to 0.01 %.
+
+Assumed sensor errors, per 2 ms sample (white noise, one standard deviation; bias constant in an episode, uniform on each axis).
+They come from no data sheet and no measurement:
+
+| | Noise | Bias |
+|---|---|---|
+| accelerometer | 0.2 m/s² | ±0.2 m/s² |
+| gyroscope | 0.01 rad/s | ±0.005 rad/s |
+| joint angle / speed / torque | 0.001 rad / 0.05 rad/s / 1 N m | none |
+
+## Timing on the wall clock
+
+**These runs used the true state from the simulator.** The filter is built into the wall-clock loop (`estimate:=true`), but its timing has
+not been measured under test conditions yet.
 
 Desktop PC, Ubuntu in WSL2 (a virtual machine, no real-time kernel). Nothing else heavy was running.
 A cycle is **missed** if its output is ready after the start of the next cycle, or if it was skipped. The limit of 0.1 % was
@@ -60,9 +118,15 @@ Raw numbers: [`results/`](results/).
 
 ## Limits
 
-- The controllers get the true state from the simulator. There is no state estimation, sensor noise or communication delay,
-  and simulator and controller share one process.
-- The MPC knows the exact mass, inertia and friction, and takes foot contact from the gait clock, not from a sensor.
+- State estimation was tested on a flat floor only, with assumed sensor errors. There is no delay, mounting error, scale error or
+  temperature drift, and the filter starts with the robot level and at rest.
+- The estimated height is about 19 mm too large, because the soft foot pads of the simulated robot sink in and the filter does not
+  know that.
+- The filter detects foot contact from the joint torques, but the MPC and the whole-body controller still take the stance feet from
+  the gait clock.
+- Filter and controllers know the exact mass, inertia, leg lengths and friction.
+- There is no communication delay; simulator and controller share one process.
+- The `odom` topic is the true state of the simulator, also with `estimate:=true`.
 - The pass limits say nothing about a robot's onboard computer.
 
 ## Build and test
@@ -77,7 +141,7 @@ export DAQP_DIR=/path/to/daqp/csrc MUJOCO_DIR=/path/to/mujoco-3.15.0
 export LD_LIBRARY_PATH=$MUJOCO_DIR/lib:$LD_LIBRARY_PATH
 colcon build
 export LEGGED_MODEL=$PWD/model/scene.xml LEGGED_POLICY=$PWD/policies/ppo_flat.yaml
-for t in core sim trot alloc; do ./build/legged_control_loop/test_$t; done
+for t in core sim trot alloc estimator; do ./build/legged_control_loop/test_$t; done
 ```
 
 ## Run
@@ -94,9 +158,16 @@ ros2 run legged_control_loop lockstep_exam $LEGGED_MODEL mpc policies/test_episo
 
 # the same with one plan every 20 ms and no extra plans
 ros2 run legged_control_loop lockstep_exam $LEGGED_MODEL mpc policies/test_episodes.bin 1.5 0 128 fixed
+
+# the 128 episodes on the estimated state; "truth" instead of 1 gives the true state, 5 gives 5 times the sensor errors
+ros2 run legged_control_loop estimator_exam $LEGGED_MODEL mpc policies/test_episodes_estimator.bin 1.5 0.1 1 0 128
+
+# the animation; needs mujoco, numpy, Pillow, ffmpeg and the ANYmal C scene with meshes from MuJoCo Menagerie
+ros2 run legged_control_loop record_episode $LEGGED_MODEL policies/test_episodes_estimator.bin 0 1.5 0.1 10 > episode.csv
+python tools/render_episode.py /path/to/anybotics_anymal_c/scene.xml episode.csv out.gif /path/to/font.ttf
 ```
 
-`controller` is `mpc` or the YAML file of a policy. `cpus` pins physics, control and plan to one CPU each and keeps the other
+`controller` is `mpc` or the YAML file of a policy. `estimate:=true` runs it on the estimated state. `cpus` pins physics, control and plan to one CPU each and keeps the other
 threads of the process off them.
 
 ## Where to look
@@ -106,11 +177,14 @@ threads of the process off them.
 | `include/.../latest_value.hpp` | the triple buffer |
 | `src/periodic_loop.cpp` | absolute wake-up times, missed and skipped cycles |
 | `src/realtime.cpp` | the three threads |
+| `src/state_estimator.cpp` | the Kalman filter |
+| `src/sensors.cpp` | sensor samples with their errors |
 | `src/convex_mpc.cpp`, `src/whole_body.cpp` | the two QPs |
 | `apps/loop_node.cpp` | the ROS 2 node |
 
 ## Credits
 
 The MPC follows Di Carlo et al., *Dynamic Locomotion in the MIT Cheetah 3 Through Convex Model-Predictive Control* (IROS 2018).
+The filter follows Bloesch et al., *State Estimation for Legged Robots: Consistent Fusion of Leg Kinematics and IMU* (RSS 2012).
 Both QPs are solved with DAQP. Robot model: ANYmal C from MuJoCo Menagerie, BSD 3-Clause, Copyright 2020 ANYbotics AG, with the
 meshes removed and the inertia of the body corrected ([license](model/LICENSE)). Not affiliated with ANYbotics.

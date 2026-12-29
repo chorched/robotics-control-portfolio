@@ -130,6 +130,7 @@ int main(int argc, char** argv) {
     const auto report = node->declare_parameter<std::string>("report", "");
     opt.seconds = node->declare_parameter("seconds", 60.0);
     opt.command = {node->declare_parameter("vx", 0.5), node->declare_parameter("vy", 0.0), node->declare_parameter("yaw_rate", 0.0)};
+    opt.estimate = node->declare_parameter("estimate", false);  // state from IMU and joints instead of the simulator
     const auto cpus = node->declare_parameter("cpus", std::vector<std::int64_t>{-1, -1, -1});  // physics, control, plan
     if (cpus.size() != 3) throw std::runtime_error("cpus needs three entries: physics, control, plan");
     opt.physics_cpu = static_cast<int>(cpus[0]);

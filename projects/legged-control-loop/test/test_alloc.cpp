@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <string>
 
+#include "legged_control_loop/state_estimator.hpp"
 #include "legged_control_loop/trot_controller.hpp"
 
 namespace {
@@ -68,4 +69,23 @@ TEST(Allocation, NoneInTheControlStep) {
     EXPECT_FALSE(plant.fallen());
     EXPECT_EQ(allocations, 0) << name;
   }
+}
+
+TEST(Allocation, NoneInTheEstimator) {
+  const char* model = std::getenv("LEGGED_MODEL");
+  if (!model) GTEST_SKIP() << "set LEGGED_MODEL";
+  Plant plant(model);
+  SensorModel sensors;
+  StateEstimator est(plant.model());
+  sensors.reset(0);
+  est.reset(sensors.read(plant));
+  allocations = 0;
+  for (int k = 0; k < 100; ++k) {
+    plant.step(JointVec::Zero());
+    const SensorData d = sensors.read(plant);
+    counting = true;
+    est.update(d, plant.dt());
+    counting = false;
+  }
+  EXPECT_EQ(allocations, 0);
 }

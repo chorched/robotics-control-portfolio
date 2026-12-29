@@ -59,6 +59,7 @@ class TrotController : public Controller {
   bool plan_due(std::uint64_t tick, double dt) const override;
 
   std::uint64_t solver_failures() const { return failures_.load(std::memory_order_relaxed); }
+  Eigen::Matrix<double, 3, MpcParams::N> predicted_com() const { return mpc_->predicted_com(); }  // planning thread
   const Feet& planned_force() { return force_.read(); }  // control thread
 
  private:

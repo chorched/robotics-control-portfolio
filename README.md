@@ -11,7 +11,7 @@ Work in robot control, system identification and learning for control, measured 
 <td colspan="2" valign="top">
 <a href="projects/legged-control-loop/"><img src="projects/legged-control-loop/media/control_loop.png" alt="Four threads and how late the control thread wakes up" width="100%"></a><br>
 <a href="projects/legged-control-loop/"><b>Fixed-rate control loop for a legged robot</b></a> <i>(C++, ROS 2, simulation)</i><br>
-Convex MPC at 50 Hz and whole-body control at 500 Hz for a trotting ANYmal C. The simulator runs on the wall clock and does not wait for the controller, and every late cycle is counted.<br><br>
+Convex MPC at 50 Hz and whole-body control at 500 Hz for a trotting ANYmal C. The simulator runs on the wall clock and does not wait for the controller, and every late cycle is counted. A Kalman filter on an IMU and the joints can replace the simulator's true state (flat floor, assumed sensor errors).<br><br>
 <b>12 of 640,000</b> control cycles missed on a desktop PC (not hard real time) · <b>0 falls in 128</b> sideways pushes of 1.5 m/s
 </td>
 </tr>

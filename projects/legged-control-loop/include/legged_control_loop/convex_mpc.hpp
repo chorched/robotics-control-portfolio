@@ -40,12 +40,16 @@ class ConvexMpc {
   const MpcParams& params() const { return p_; }
   // Forces of the first step, world frame, zero for swing feet. Empty if the solver failed.
   std::optional<Feet> solve(const MpcProblem& problem);
+  // Centre of mass after each step of the horizon under the forces of the last successful solve(), world frame. For display.
+  Eigen::Matrix<double, 3, MpcParams::N> predicted_com() const;
 
  private:
   double mass_;
   Eigen::Matrix3d inertia_;
   MpcParams p_;
   Eigen::MatrixXd S_, SW_;
+  Eigen::Matrix<double, 12 * MpcParams::N, 1> free_;  // states without any force
+  const DenseQp* solved_ = nullptr;
   std::map<int, std::unique_ptr<DenseQp>> qp_;  // by number of foot forces
 };
 

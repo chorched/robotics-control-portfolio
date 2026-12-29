@@ -3,6 +3,7 @@
 #include <mujoco/mujoco.h>
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace legged {
@@ -55,20 +56,35 @@ void Plant::reset(const JointVec& dq, const Eigen::Vector2d& dv) {
   Eigen::Map<Eigen::Vector2d>(d_->qvel) = dv;
   mj_step1(m_.get(), d_.get());
   tick_ = 0;
+  applied_.setZero();
+  specific_force_ << 0, 0, 9.81;
+  push_steps_ = 0;
 }
 
 JointVec Plant::step(const JointVec& tau) {
   const JointVec applied = clip_dc_motor(params_.motor, tau, Eigen::Map<const JointVec>(d_->qvel + 6));
   Eigen::Map<JointVec>(d_->ctrl) = applied;
+  const Eigen::Vector2d a = push_steps_ > 0 ? push_accel_ : Eigen::Vector2d(0, 0);
+  for (int b = 1; b < m_->nbody; ++b) Eigen::Map<Eigen::Vector2d>(d_->xfrc_applied + 6 * b) = m_->body_mass[b] * a;
+  push_steps_ = std::max(push_steps_ - 1, 0L);
+  const Eigen::Vector3d before = Eigen::Map<const Eigen::Vector3d>(d_->qvel);
   mj_step2(m_.get(), d_.get());
   mj_step1(m_.get(), d_.get());  // positions and velocities are now valid for the next state()
   ++tick_;
+  applied_ = applied;
+  const RobotState s = state();
+  specific_force_ = s.orientation.normalized().conjugate() * ((s.linear_velocity - before) / params_.dt - Eigen::Map<const Eigen::Vector3d>(m_->opt.gravity));
   return applied;
 }
 
 void Plant::push(const Eigen::Vector2d& dv) {
   Eigen::Map<Eigen::Vector2d>(d_->qvel) += dv;
   mj_step1(m_.get(), d_.get());
+}
+
+void Plant::push(const Eigen::Vector2d& dv, double duration) {
+  push_steps_ = std::max(std::lround(duration / params_.dt), 1L);
+  push_accel_ = dv / (static_cast<double>(push_steps_) * params_.dt);
 }
 
 RobotState Plant::state() const {

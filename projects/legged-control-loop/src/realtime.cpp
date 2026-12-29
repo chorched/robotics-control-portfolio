@@ -40,6 +40,7 @@ RealtimeLoop::RealtimeLoop(Plant& plant, Controller& ctrl, const RunOptions& opt
       physics_loop_(dt_ns_, cycles(opt.seconds, dt_ns_), Overrun::kCatchUp),
       control_loop_(dt_ns_, cycles(opt.seconds, dt_ns_), Overrun::kSkip),
       plan_loop_(plan_ns_, cycles(opt.seconds, plan_ns_), Overrun::kSkip),
+      estimator_(plant.model()),
       command_for_control_(opt.command),
       command_for_plan_(opt.command) {
   if (plan_ns_ % dt_ns_ != 0) throw std::runtime_error("the plan period must be a multiple of the physics step");
@@ -52,7 +53,11 @@ void RealtimeLoop::set_command(const VelocityCommand& cmd) {
 
 RunResult RealtimeLoop::run() {
   plant_.reset(opt_.episode.dq, opt_.episode.dv);
-  const RobotState first = plant_.state();
+  const RobotState start_state = plant_.state();
+  sensors_.reset(opt_.sensor_seed);
+  const SensorData first_sample = sensors_.read(plant_);
+  const RobotState first = opt_.estimate ? estimator_.reset(first_sample) : start_state;
+  sensors_for_control_.write(first_sample);
   ctrl_.reset(first);
   ctrl_.plan(first, opt_.command);
   torque_.write({ctrl_.torque(first, opt_.command), first.tick});
@@ -80,18 +85,29 @@ RunResult RealtimeLoop::run() {
     }
     // The controller sees the push in the state of the same tick, as in run_lockstep().
     const bool pushed = opt_.push != 0.0 && result.steps == push_tick;
-    if (pushed) plant_.push({0.0, opt_.push * opt_.episode.side});
+    const Eigen::Vector2d dv(0.0, opt_.push * opt_.episode.side);
+    if (pushed) opt_.push_duration > 0.0 ? plant_.push(dv, opt_.push_duration) : plant_.push(dv);
     const RobotState next = pushed ? plant_.state() : after;
-    state_for_control_.write(next);
-    state_for_plan_.write(next);
+    if (opt_.estimate) {
+      sensors_for_control_.write(sensors_.read(plant_));
+    } else {
+      state_for_control_.write(next);
+      state_for_plan_.write(next);
+    }
     telemetry_.write({next, applied});
   };
   std::atomic<std::uint64_t> planned_tick{first.tick};  // state behind the newest plan
   const auto plan_ticks = static_cast<std::uint64_t>(plan_ns_ / dt_ns_);
   const std::function<void(std::uint64_t)> control = [&](std::uint64_t) {
-    const RobotState& s = state_for_control_.read();
-    result.stale_plans += planned_tick.load(std::memory_order_acquire) != s.tick - s.tick % plan_ticks;
+    RobotState estimated;
+    if (opt_.estimate) {
+      estimated = estimator_.update(sensors_for_control_.read(), plant_.dt());
+    }
+    const RobotState& s = opt_.estimate ? estimated : state_for_control_.read();
+    const std::uint64_t known = opt_.estimate && s.tick > 0 ? s.tick - 1 : s.tick;
+    result.stale_plans += planned_tick.load(std::memory_order_acquire) != known - known % plan_ticks;
     torque_.write({ctrl_.torque(s, command_for_control_.read()), s.tick});
+    if (opt_.estimate) state_for_plan_.write(s);
   };
   const std::function<void(std::uint64_t)> plan = [&](std::uint64_t) {
     const RobotState& s = state_for_plan_.read();
@@ -109,7 +125,7 @@ RunResult RealtimeLoop::run() {
     });
   };
   // Physics slot k turns state k into state k + 1. State n * plan_ticks exists after slot n * plan_ticks - 1.
-  std::thread plan_thread = launch(plan_loop_, plan_ns_ - dt_ns_ + opt_.plan_offset_ns, opt_.plan_cpu, plan);
+  std::thread plan_thread = launch(plan_loop_, plan_ns_ - dt_ns_ + (opt_.estimate ? opt_.plan_offset_estimate_ns : opt_.plan_offset_ns), opt_.plan_cpu, plan);
   std::thread control_thread = launch(control_loop_, opt_.control_offset_ns, opt_.control_cpu, control);
   std::thread physics_thread = launch(physics_loop_, 0, opt_.physics_cpu, physics);
   physics_thread.join();
@@ -120,8 +136,14 @@ RunResult RealtimeLoop::run() {
 
   const RobotState last = plant_.state();
   result.simulated = last.time;
-  result.distance = (last.position - first.position).head<2>().norm();
+  result.distance = (last.position - start_state.position).head<2>().norm();
   result.score = scorer.score(fell, fell ? last.time : 0.0);
+  if (opt_.estimate) {  // the threads have ended
+    const RobotState e = estimator_.update(sensors_.read(plant_), plant_.dt());
+    const Eigen::Matrix3d D = (e.orientation * last.orientation.conjugate()).normalized().toRotationMatrix();
+    result.heading_drift = std::atan2(D(1, 0), D(0, 0));
+    result.position_drift = (e.position - last.position).head<2>().norm();
+  }
   result.physics = physics_loop_.report();
   result.control = control_loop_.report();
   result.plan = plan_loop_.report();
@@ -159,7 +181,8 @@ std::string to_json(const RunResult& r) {
   o << std::setprecision(10) << "{\n  \"fell\": " << (r.score.fell ? "true" : "false") << ",\n  \"t_fall\": " << r.score.t_fall
     << ",\n  \"simulated_s\": " << r.simulated << ",\n  \"distance_m\": " << r.distance << ",\n  \"v_err\": " << r.score.v_err
     << ",\n  \"tau_rms\": " << r.score.tau_rms << ",\n  \"steps\": " << r.steps << ",\n  \"stale_steps\": " << r.stale_steps
-    << ",\n  \"max_staleness\": " << r.max_staleness << ",\n  \"stale_plans\": " << r.stale_plans << ",\n  \"physics\": " << to_json(r.physics) << ",\n  \"control\": " << to_json(r.control)
+    << ",\n  \"max_staleness\": " << r.max_staleness << ",\n  \"stale_plans\": " << r.stale_plans << ",\n  \"heading_drift_rad\": " << r.heading_drift << ",\n  \"position_drift_m\": " << r.position_drift
+    << ",\n  \"physics\": " << to_json(r.physics) << ",\n  \"control\": " << to_json(r.control)
     << ",\n  \"plan\": " << to_json(r.plan) << "\n}\n";
   return o.str();
 }

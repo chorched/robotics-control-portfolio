@@ -1,5 +1,6 @@
 #include "legged_control_loop/episode.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <stdexcept>
@@ -34,21 +35,65 @@ std::vector<Episode> read_episodes(const std::string& path) {
   return out;
 }
 
+RobotState Estimation::reset(const Plant& plant, std::uint64_t seed) {
+  sensors_.reset(seed);
+  sum_ = {};
+  n_ = 0;
+  return estimator_.reset(sensors_.read(plant));
+}
+
+RobotState Estimation::update(const Plant& plant) {
+  const RobotState e = estimator_.update(sensors_.read(plant), dt_), s = plant.state();
+  const Eigen::Matrix3d Re = e.orientation.toRotationMatrix(), Rs = s.orientation.normalized().toRotationMatrix();
+  const double v = (Re.transpose() * e.linear_velocity - Rs.transpose() * s.linear_velocity).head<2>().norm();
+  sum_.velocity += v * v;
+  sum_.velocity_max = std::max(sum_.velocity_max, v);
+  sum_.height += std::pow(e.position.z() - s.position.z(), 2);
+  sum_.tilt += (Re.row(2) - Rs.row(2)).squaredNorm();
+  const Eigen::Matrix3d D = Re * Rs.transpose();
+  sum_.heading += std::remainder(std::atan2(D(1, 0), D(0, 0)) - sum_.heading, 2 * M_PI);  // does not wrap
+  sum_.position = (e.position - s.position).head<2>().norm();
+  sum_.rejected = estimator_.rejected();
+  ++n_;
+  return e;
+}
+
+Estimation::Errors Estimation::errors() const {
+  Errors e = sum_;
+  const double n = std::max<double>(1.0, static_cast<double>(n_));
+  e.velocity = std::sqrt(e.velocity / n);
+  e.height = std::sqrt(e.height / n);
+  e.tilt = std::sqrt(e.tilt / n);
+  return e;
+}
+
 Score run_lockstep(Plant& plant, Controller& ctrl, const Episode& ep, const VelocityCommand& cmd, double push, double seconds,
-                   PlanTiming timing) {
+                   PlanTiming timing, double push_duration, Estimation* estimation, std::uint64_t seed) {
   plant.reset(ep.dq, ep.dv);
-  ctrl.reset(plant.state());
+  RobotState s = estimation ? estimation->reset(plant, seed) : plant.state();
+  ctrl.reset(s);
   Scorer scorer(cmd, plant.dt());
   const auto steps = std::lround(seconds / plant.dt()), k_push = std::lround(ep.t_push / plant.dt());
   for (long k = 0; k < steps; ++k) {
-    if (push != 0.0 && k == k_push) plant.push({0.0, push * ep.side});
-    const RobotState s = plant.state();
+    if (push != 0.0 && k == k_push) {
+      if (push_duration > 0.0) {
+        plant.push({0.0, push * ep.side}, push_duration);
+      } else {
+        plant.push({0.0, push * ep.side});
+        if (!estimation) s = plant.state();
+      }
+    }
     const bool due = timing == PlanTiming::kWhenDue ? ctrl.plan_due(s.tick, plant.dt()) : ctrl.Controller::plan_due(s.tick, plant.dt());
-    if (due) ctrl.plan(s, cmd);
-    const JointVec tau = plant.step(ctrl.torque(s, cmd));
+    // On the wall clock the estimate reaches the plan thread only after the control cycle that made it.
+    const bool plan_last = estimation && timing == PlanTiming::kFixedRate && k > 0;
+    if (due && !plan_last) ctrl.plan(s, cmd);
+    const JointVec wanted = ctrl.torque(s, cmd);
+    if (due && plan_last) ctrl.plan(s, cmd);
+    const JointVec tau = plant.step(wanted);
     const RobotState after = plant.state();
     scorer.add(after, tau);
     if (plant.fallen()) return scorer.score(true, after.time);
+    s = estimation ? estimation->update(plant) : after;
   }
   return scorer.score(false, 0.0);
 }

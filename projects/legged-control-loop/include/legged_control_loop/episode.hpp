@@ -6,6 +6,7 @@
 
 #include "legged_control_loop/controller.hpp"
 #include "legged_control_loop/plant.hpp"
+#include "legged_control_loop/state_estimator.hpp"
 
 namespace legged {
 
@@ -44,8 +45,33 @@ std::vector<Episode> read_episodes(const std::string& path);
 // per plan period, like the plan thread of RealtimeLoop. The two differ for a controller that asks for extra plans.
 enum class PlanTiming { kWhenDue, kFixedRate };
 
+// Gives the controller the estimated state instead of the simulated one, and compares the two.
+class Estimation {
+ public:
+  Estimation(const Plant& plant, const SensorErrors& e = {}, const EstimatorParams& p = {})
+      : sensors_(e), estimator_(plant.model(), p), dt_(plant.dt()) {}
+  RobotState reset(const Plant& plant, std::uint64_t seed);
+  RobotState update(const Plant& plant);  // after every step
+
+  struct Errors {
+    double velocity = 0.0, velocity_max = 0.0;  // horizontal, body frame, rms and largest [m/s]
+    double height = 0.0;                        // rms [m]
+    double tilt = 0.0;                          // rms [rad]
+    double heading = 0.0, position = 0.0;       // at the end [rad], [m]
+    std::uint64_t rejected = 0;
+  };
+  Errors errors() const;
+
+ private:
+  SensorModel sensors_;
+  StateEstimator estimator_;
+  double dt_;
+  Errors sum_;
+  std::uint64_t n_ = 0;
+};
+
 // The simulator waits for the controller, so its computing time does not matter.
 Score run_lockstep(Plant& plant, Controller& ctrl, const Episode& ep, const VelocityCommand& cmd, double push, double seconds = 10.0,
-                   PlanTiming timing = PlanTiming::kWhenDue);
+                   PlanTiming timing = PlanTiming::kWhenDue, double push_duration = 0.0, Estimation* estimation = nullptr, std::uint64_t seed = 0);
 
 }  // namespace legged
